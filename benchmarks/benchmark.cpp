@@ -6,10 +6,11 @@
 using namespace fluxserve;
 
 struct Result { double throughput, p50, p95, p99; std::size_t batches; };
-Result run(std::size_t size, bool adaptive, bool neural, bool burst, bool learned=false) {
+Result run(std::size_t size, bool adaptive, bool neural, bool burst, bool learned=false, const Mlp* trained=nullptr) {
     constexpr int n = 1000;
     Mlp model(64,128,16);
     Batcher scheduler({size, n, std::chrono::microseconds(500), adaptive, learned}, [&](const Batch& batch) {
+        if (trained) return (*trained)(batch);
         if (neural) return model(batch);
         std::this_thread::sleep_for(std::chrono::microseconds(100 + 20*batch.size()));
         return batch;
@@ -55,15 +56,17 @@ Result run(std::size_t size, bool adaptive, bool neural, bool burst, bool learne
     std::sort(latency.begin(),latency.end());
     return {n/seconds,latency[499],latency[949],latency[989],scheduler.metrics().batches};
 }
-int main() {
+int main(int argc,char** argv) {
+    std::vector<Mlp> trained;
+    for(int i=1;i<argc;++i) trained.push_back(Mlp::load(argv[i]));
     std::cout<<"backend,load,policy,max_batch,req_per_second,p50_ms,p95_ms,p99_ms,batches\n";
-    for(bool neural:{false,true}) for(bool burst:{true,false})
+    for(std::size_t backend=0;backend<2+trained.size();++backend) for(bool burst:{true,false})
         for(auto size:{1u,4u,16u}) for(int policy=0;policy<3;++policy) {
             bool adaptive=policy==1, learned=policy==2;
             if(size==1 && policy!=0) continue;
-            const auto r=run(size,adaptive,neural,burst,learned);
+            const auto r=run(size,adaptive,backend==1,burst,learned,backend>=2?&trained[backend-2]:nullptr);
             std::cout<<std::fixed<<std::setprecision(3)
-                <<(neural?"mlp":"synthetic")<<','<<(burst?"burst":"steady")<<','
+                <<(backend==0?"synthetic":backend==1?"mlp":std::string("trained_")+std::to_string(backend-2))<<','<<(burst?"burst":"steady")<<','
                 <<(learned?"learned":adaptive?"adaptive":"fixed")<<','<<size<<','<<r.throughput<<','
                 <<r.p50<<','<<r.p95<<','<<r.p99<<','<<r.batches<<'\n';
         }

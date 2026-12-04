@@ -24,3 +24,10 @@ onnx-test: build/onnx-test
 build/onnx-test: tests/onnx.cpp $(wildcard include/fluxserve/*.hpp)
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) -Iinclude -I$(ORT_ROOT)/include $< -L$(ORT_ROOT)/lib -Wl,-rpath,$(ORT_ROOT)/lib -lonnxruntime -o $@
+
+build/trained-test: tests/trained.cpp $(wildcard include/fluxserve/*.hpp)
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) -Iinclude $< -o $@
+trained-test: build/trained-test
+	./build/trained-test models/digits-32.weights models/digits-32.golden
+	./build/trained-test models/digits-256.weights models/digits-256.golden

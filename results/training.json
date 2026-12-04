@@ -1,0 +1,14 @@
+[
+  {
+    "width": 32,
+    "test_accuracy": 0.8955555555555555,
+    "train_size": 1347,
+    "test_size": 450
+  },
+  {
+    "width": 256,
+    "test_accuracy": 0.9577777777777777,
+    "train_size": 1347,
+    "test_size": 450
+  }
+]
