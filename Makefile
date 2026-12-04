@@ -11,3 +11,8 @@ build/test: tests/test.cpp $(wildcard include/fluxserve/*.hpp)
 build/benchmark: benchmarks/benchmark.cpp $(wildcard include/fluxserve/*.hpp)
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) -Iinclude $< -o $@
+
+worker: build/worker
+build/worker: src/worker.cpp $(wildcard include/fluxserve/*.hpp)
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) -Iinclude $< -o $@
