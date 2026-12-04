@@ -1,71 +1,103 @@
 # FluxServe
 
-Experimental C++20 inference scheduler exploring throughput and tail-latency trade-offs under bursty workloads.
+**CPU inference serving and online latency-aware microbatch scheduling.**
 
-## Features
+FluxServe is an experimental ML systems project in C++20 and Python. It compares immediate, fixed-window, adaptive and learned batching policies under different arrival patterns.
 
-- Bounded asynchronous FIFO queue and future-based responses
-- Fixed-window microbatching and a light-load adaptive wait heuristic
-- Pluggable batch executor, graceful draining and exception propagation
-- Concurrent counters for accepted, rejected, completed and failed requests
-- Dependency-free CPU dense neural network with deterministic random weights
+[![Release checks](https://github.com/timspam556-debug/FluxServe/actions/workflows/ci.yml/badge.svg)](https://github.com/timspam556-debug/FluxServe/actions/workflows/ci.yml)
 
-## Build and run
+## Architecture
 
-Requires a C++20 compiler and Make.
-
-```sh
-make test
-make benchmark
-./build/benchmark > results.csv
+```mermaid
+flowchart TD
+    HTTP[HTTP gateway] --> S[Shared service]
+    RPC[gRPC gateway] --> S
+    S --> C[LRU cache]
+    S --> W[C++ worker]
+    W --> R[Versioned registry]
+    R --> Q[Bounded FIFO]
+    Q --> P[Batch scheduler]
+    P --> B[CPU executor]
+    B --> L[Online latency model]
+    L --> P
+    S --> M[Prometheus metrics]
 ```
 
-## Benchmark methodology
+## Quick start
 
-The benchmark submits 1,000 requests per configuration, either in one burst or at a nominal 4,000 requests/s. A separate collector measures observed response latency per request. It reports throughput, p50/p95/p99 and executed batches. The synthetic backend models fixed invocation overhead; the MLP computes actual dense layers with ReLU but is not trained and is not optimized for batching. Results are machine-dependent; repeat runs before drawing conclusions.
-
-Example single local run, steady MLP, max batch 16:
-
-| Policy | Throughput (req/s) | p95 (ms) |
-|---|---:|---:|
-| Fixed | 3996 | 0.621 |
-| Adaptive | 3997 | 0.341 |
-| Immediate (batch 1) | 4002 | 0.065 |
-
-Adaptive waiting improves over fixed windows here, but immediate execution wins when the backend is cheap and the arrival rate is low. Under saturation, batching can improve throughput. No GPU or ONNX performance claims are made.
-
-
-## End-to-end demo
+Requires a C++20 compiler, Make and Python 3.12.
 
 ```sh
-make worker
+make test worker
+python tests/service_test.py
+python tests/http_smoke.py
 python scripts/server.py
 ```
 
-In another terminal:
+Send a request:
 ```sh
 python -c 'import json; print(json.dumps({"model":"mlp:v1","inputs":[1]*64}))' | curl -s -H 'Content-Type: application/json' -d @- http://localhost:8080/infer
 ```
 
-Endpoints: GET /health, GET /models, POST /infer. The Python HTTP gateway multiplexes requests onto a persistent C++ process with bounded outstanding requests and ordered responses. This is a local experimental service, not an authenticated production endpoint.
+HTTP: `GET /health`, `GET /models`, `POST /infer`, `GET /metrics`. The default model is a deterministic randomly initialized MLP, not a trained classifier. Set `CACHE_CAPACITY=0` to disable caching.
 
-### Learned scheduler
-
-Online exponentially weighted least squares fits execution time as a function of batch size from observed backend calls. The predicted time constrains the waiting window and selects the largest available batch fitting the oldest request's remaining latency budget. When even one request cannot meet the budget, it drains the largest available batch to avoid overload collapse. This is a best-effort target, not a hard latency guarantee. Prediction under unobserved batch sizes may be inaccurate.
-
-See `results/example.csv` for one local run comparing fixed, adaptive and learned modes. The result is not statistically representative and the learner is not guaranteed to outperform a fixed policy.
-
-### ONNX Runtime integration
-
-The optional adapter supports a single rank-2 float32 input and output with dynamic batch dimension and fixed feature dimensions. Set `ORT_ROOT` to an extracted Linux ONNX Runtime C++ SDK, install Python `onnx`, then run `make onnx-test ORT_ROOT=/absolute/path`. The adapter is exercised independently of the HTTP service in CI; the default gateway serves the native MLP only. Local SDK and Docker are unavailable in the development environment, so those paths require external verification.
-
-### Container
+### gRPC
 
 ```sh
-docker build -t fluxserve .
-docker run --rm -p 127.0.0.1:8080:8080 fluxserve
+pip install -r requirements-grpc.txt
+python -m grpc_tools.protoc -Iproto --python_out=scripts --grpc_python_out=scripts proto/fluxserve.proto
+python tests/grpc_smoke.py
+python scripts/grpc_server.py
 ```
 
-### Limitations and future work
+The service listens on localhost:50051 by default. HTTP and gRPC are alternative entrypoints, each owning its worker.
 
-No GPU backend, no authentication, no gRPC transport, no distributed model placement, no production-grade request cancellation. Model registry versions are explicit names rather than a remote artifact store. The current HTTP service is a dependency-free alternative to gRPC. LRU response caching and external Prometheus/Grafana integration are not implemented.
+### Monitoring
+
+```sh
+docker compose up --build
+```
+
+Local endpoints: HTTP 8080, Prometheus 9090, Grafana 3000. A provisioned dashboard displays request rate, hit ratio, P95 and errors. This is a local development stack; do not expose it to untrusted networks.
+
+## Scheduling model
+
+The scheduler fits batch execution time with exponentially weighted least squares, updating after successful backend calls. It constrains the batching window and selects the largest available batch predicted to fit the oldest request's latency budget. If even one request cannot meet the budget, it drains the largest batch instead of worsening overload. The deadline is best-effort, not a hard guarantee.
+
+## Experiments
+
+```sh
+pip install numpy==2.3.5 scikit-learn==1.8.0
+OPENBLAS_NUM_THREADS=1 python scripts/train.py
+make trained-test build/benchmark
+python scripts/repeat_benchmark.py 5
+```
+
+Two classifiers trained on sklearn Digits with a stratified 75/25 split (1,347 train, 450 held out). Exported weights are generated locally, and C++ logits are checked against Python for 16 held-out samples per model.
+
+| Hidden width | Held-out accuracy |
+|---|---:|
+| 32 | 89.56% |
+| 256 | 95.78% |
+
+Five repeated runs compare 1,000 requests in burst and nominal 4,000 req/s steady workloads, on a synthetic executor, randomly initialized MLP and both trained classifiers. The two trained executors use constant feature inputs for timing; classification accuracy is evaluated separately.
+
+- [Raw observations](results/repeated.csv)
+- [Paired bootstrap summary](results/summary.csv)
+- [Training metrics](results/training.json)
+
+Example: on the larger trained MLP under burst load, max batch 16, median P95 was 8.968 ms fixed and 9.409 ms learned. The paired mean delta was -0.56 ms (exploratory 95% bootstrap interval -1.81 to +0.56 ms). **This does not establish superiority.** Five repeats and non-randomized policy order are limited; performance depends on hardware and workload.
+
+## Optional ONNX backend
+
+The C++ adapter supports one rank-2 float32 input and output, dynamic batch dimension and fixed feature widths. Download the ONNX Runtime Linux SDK, install Python `onnx`, and run:
+
+```sh
+make onnx-test ORT_ROOT=/absolute/path/to/sdk
+```
+
+The integration test creates a dynamic-batch graph and verifies outputs through the scheduler. ONNX is currently a library adapter, not exposed by the default gateway.
+
+## Scope
+
+Research prototype, not production-ready infrastructure. CPU only; no authentication, distributed model placement, arbitrary-rank ONNX tensors, or per-request cancellation. Cache keys include model version; only deterministic models should be cached. The HTTP gateway is a lightweight demo transport.
