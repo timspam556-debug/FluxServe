@@ -3,3 +3,4 @@ __pycache__/
 *.onnx
 .venv/
 onnxruntime-linux-*/
+scripts/fluxserve_pb2*.py

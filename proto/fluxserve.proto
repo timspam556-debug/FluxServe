@@ -1,0 +1,12 @@
+syntax = "proto3";
+package fluxserve;
+service Inference {
+  rpc Predict(PredictRequest) returns (PredictResponse);
+}
+message PredictRequest {
+  string model = 1;
+  repeated float inputs = 2;
+}
+message PredictResponse {
+  repeated float outputs = 1;
+}
