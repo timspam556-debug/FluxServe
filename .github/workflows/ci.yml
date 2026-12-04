@@ -9,7 +9,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: make test worker
-      - run: python tests/service_test.py && python tests/http_smoke.py
+      - run: python tests/service_test.py && python tests/worker_test.py && python tests/http_smoke.py
       - run: make benchmark
       - run: pip install -r requirements-grpc.txt
       - run: python -m grpc_tools.protoc -Iproto --python_out=scripts --grpc_python_out=scripts proto/fluxserve.proto
