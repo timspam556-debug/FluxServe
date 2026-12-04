@@ -16,3 +16,11 @@ worker: build/worker
 build/worker: src/worker.cpp $(wildcard include/fluxserve/*.hpp)
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) -Iinclude $< -o $@
+
+# Set ORT_ROOT to the extracted ONNX Runtime Linux C++ SDK directory.
+onnx-test: build/onnx-test
+	python scripts/export_model.py
+	./build/onnx-test build/double.onnx
+build/onnx-test: tests/onnx.cpp $(wildcard include/fluxserve/*.hpp)
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) -Iinclude -I$(ORT_ROOT)/include $< -L$(ORT_ROOT)/lib -Wl,-rpath,$(ORT_ROOT)/lib -lonnxruntime -o $@
