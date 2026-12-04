@@ -5,9 +5,9 @@ test: build/test
 	./build/test
 benchmark: build/benchmark
 	./build/benchmark
-build/test: tests/test.cpp include/fluxserve/batcher.hpp include/fluxserve/mlp.hpp
+build/test: tests/test.cpp $(wildcard include/fluxserve/*.hpp)
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) -Iinclude $< -o $@
-build/benchmark: benchmarks/benchmark.cpp include/fluxserve/batcher.hpp include/fluxserve/mlp.hpp
+build/benchmark: benchmarks/benchmark.cpp $(wildcard include/fluxserve/*.hpp)
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) -Iinclude $< -o $@

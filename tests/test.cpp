@@ -1,5 +1,6 @@
 #include "fluxserve/batcher.hpp"
 #include "fluxserve/mlp.hpp"
+#include "fluxserve/registry.hpp"
 #include <cassert>
 #include <atomic>
 using namespace fluxserve;
@@ -32,4 +33,12 @@ int main() {
     Batcher neural({4, 10, std::chrono::microseconds(100), true}, model);
     assert(neural.submit(x).get() == expected);
     try { neural.submit({1}).get(); assert(false); } catch (const std::invalid_argument&) {}
+    Predictor predictor;
+    for(int i=0;i<100;++i) { predictor.observe(1,120); predictor.observe(8,260); }
+    assert(std::abs(predictor.predict(4)-180)<1);
+    assert(predictor.choose(8,201)==5);
+    Registry registry;
+    registry.add("mlp:v1",{4,16,std::chrono::microseconds(100),false,true},model);
+    assert(registry.get("mlp:v1")->submit(x).get()==expected);
+    try { registry.get("missing"); assert(false); } catch(const std::out_of_range&) {}
 }

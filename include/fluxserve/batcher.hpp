@@ -1,4 +1,5 @@
 #pragma once
+#include "predictor.hpp"
 #include <chrono>
 #include <atomic>
 #include <algorithm>
@@ -21,6 +22,8 @@ struct Config {
     std::size_t capacity = 256;
     std::chrono::microseconds max_wait{1000};
     bool adaptive = false;
+    bool learned = false;
+    std::chrono::microseconds latency_budget{2000};
 };
 
 struct Metrics { std::size_t accepted, rejected, completed, failed, batches; };
@@ -38,6 +41,7 @@ class Batcher {
     std::deque<Request> queue_;
     bool closed_ = false;
     std::atomic<std::size_t> accepted_{}, rejected_{}, completed_{}, failed_{}, batches_{};
+    Predictor predictor_;
     std::jthread worker_;
 
     void run() {
@@ -50,11 +54,20 @@ class Batcher {
                 // Under light load, avoid waiting the full batching window.
                 auto wait = config_.adaptive && queue_.size() == 1
                     ? config_.max_wait / 4 : config_.max_wait;
+                if (config_.learned) {
+                    auto slack = config_.latency_budget.count() - predictor_.predict(config_.max_batch);
+                    wait = std::min(wait, std::chrono::microseconds(static_cast<long long>(std::max(0.,slack))));
+                }
                 auto deadline = queue_.front().arrived + wait;
                 changed_.wait_until(lock, deadline, [&]{
                     return closed_ || queue_.size() >= config_.max_batch;
                 });
-                while (!queue_.empty() && requests.size() < config_.max_batch) {
+                auto limit = std::min(queue_.size(), config_.max_batch);
+                if (config_.learned) {
+                    auto age = std::chrono::duration<double,std::micro>(Clock::now()-queue_.front().arrived).count();
+                    limit = predictor_.choose(limit,config_.latency_budget.count()-age);
+                }
+                while (!queue_.empty() && requests.size() < limit) {
                     requests.push_back(std::move(queue_.front()));
                     queue_.pop_front();
                 }
@@ -63,7 +76,9 @@ class Batcher {
                 Batch input;
                 for (auto& r : requests) input.push_back(std::move(r.input));
                 ++batches_;
+                auto started = Clock::now();
                 auto output = execute_(input);
+                predictor_.observe(input.size(), std::chrono::duration<double,std::micro>(Clock::now()-started).count());
                 if (output.size() != requests.size())
                     throw std::runtime_error("backend returned wrong batch size");
                 completed_ += output.size();
@@ -79,7 +94,7 @@ class Batcher {
 public:
     Batcher(Config config, std::function<Batch(const Batch&)> execute)
         : config_(config), execute_(std::move(execute)) {
-        if (!config_.max_batch || !config_.capacity || config_.max_wait.count() < 0 || !execute_)
+        if (!config_.max_batch || !config_.capacity || config_.max_wait.count() < 0 || config_.latency_budget.count() <= 0 || !execute_)
             throw std::invalid_argument("invalid batcher configuration");
         worker_ = std::jthread([this]{ run(); });
     }
