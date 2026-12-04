@@ -37,6 +37,7 @@ int main() {
     for(int i=0;i<100;++i) { predictor.observe(1,120); predictor.observe(8,260); }
     assert(std::abs(predictor.predict(4)-180)<1);
     assert(predictor.choose(8,201)==5);
+    assert(predictor.choose(8,-1)==8);
     Registry registry;
     registry.add("mlp:v1",{4,16,std::chrono::microseconds(100),false,true},model);
     assert(registry.get("mlp:v1")->submit(x).get()==expected);

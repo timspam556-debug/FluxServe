@@ -21,7 +21,9 @@ public:
     }
     std::size_t choose(std::size_t available,double remaining) const {
         for(auto n=available;n>1;--n) if(predict(n)<=remaining) return n;
-        return 1;
+        // If the oldest request is already predicted late, maximize draining
+        // instead of collapsing throughput by executing every request alone.
+        return predict(1)>remaining ? available : 1;
     }
 };
 }

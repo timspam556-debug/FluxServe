@@ -34,12 +34,6 @@ Example single local run, steady MLP, max batch 16:
 
 Adaptive waiting improves over fixed windows here, but immediate execution wins when the backend is cheap and the arrival rate is low. Under saturation, batching can improve throughput. No GPU or ONNX performance claims are made.
 
-## Roadmap
-
-- ONNX Runtime adapter and tensor validation
-- RPC transport and model registry
-- Learned execution-time predictor and latency-budget-aware scheduling
-- Repeated benchmarks, overload tests and production telemetry
 
 ## End-to-end demo
 
@@ -57,7 +51,7 @@ Endpoints: GET /health, GET /models, POST /infer. The Python HTTP gateway multip
 
 ### Learned scheduler
 
-Online exponentially weighted least squares fits execution time as a function of batch size from observed backend calls. The predicted time constrains the waiting window and selects the largest available batch fitting the oldest request's remaining latency budget. When no batch fits, it executes one request. This is a best-effort target, not a hard latency guarantee. Prediction under unobserved batch sizes may be inaccurate.
+Online exponentially weighted least squares fits execution time as a function of batch size from observed backend calls. The predicted time constrains the waiting window and selects the largest available batch fitting the oldest request's remaining latency budget. When even one request cannot meet the budget, it drains the largest available batch to avoid overload collapse. This is a best-effort target, not a hard latency guarantee. Prediction under unobserved batch sizes may be inaccurate.
 
 See `results/example.csv` for one local run comparing fixed, adaptive and learned modes. The result is not statistically representative and the learner is not guaranteed to outperform a fixed policy.
 
