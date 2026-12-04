@@ -5,5 +5,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: make test
+      - run: make test worker
+      - run: python3 tests/http_smoke.py
       - run: make benchmark
+  onnx:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -fL https://github.com/microsoft/onnxruntime/releases/download/v1.20.1/onnxruntime-linux-x64-1.20.1.tgz | tar xz
+          python3 -m venv .venv
+          .venv/bin/pip install onnx==1.17.0
+          PATH="$PWD/.venv/bin:$PATH" make onnx-test ORT_ROOT="$PWD/onnxruntime-linux-x64-1.20.1"

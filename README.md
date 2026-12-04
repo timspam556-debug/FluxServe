@@ -40,3 +40,38 @@ Adaptive waiting improves over fixed windows here, but immediate execution wins 
 - RPC transport and model registry
 - Learned execution-time predictor and latency-budget-aware scheduling
 - Repeated benchmarks, overload tests and production telemetry
+
+## End-to-end demo
+
+```sh
+make worker
+python scripts/server.py
+```
+
+In another terminal:
+```sh
+python -c 'import json; print(json.dumps({"model":"mlp:v1","inputs":[1]*64}))' | curl -s -H 'Content-Type: application/json' -d @- http://localhost:8080/infer
+```
+
+Endpoints: GET /health, GET /models, POST /infer. The Python HTTP gateway multiplexes requests onto a persistent C++ process with bounded outstanding requests and ordered responses. This is a local experimental service, not an authenticated production endpoint.
+
+### Learned scheduler
+
+Online exponentially weighted least squares fits execution time as a function of batch size from observed backend calls. The predicted time constrains the waiting window and selects the largest available batch fitting the oldest request's remaining latency budget. When no batch fits, it executes one request. This is a best-effort target, not a hard latency guarantee. Prediction under unobserved batch sizes may be inaccurate.
+
+See `results/example.csv` for one local run comparing fixed, adaptive and learned modes. The result is not statistically representative and the learner is not guaranteed to outperform a fixed policy.
+
+### ONNX Runtime integration
+
+The optional adapter supports a single rank-2 float32 input and output with dynamic batch dimension and fixed feature dimensions. Set `ORT_ROOT` to an extracted Linux ONNX Runtime C++ SDK, install Python `onnx`, then run `make onnx-test ORT_ROOT=/absolute/path`. The adapter is exercised independently of the HTTP service in CI; the default gateway serves the native MLP only. Local SDK and Docker are unavailable in the development environment, so those paths require external verification.
+
+### Container
+
+```sh
+docker build -t fluxserve .
+docker run --rm -p 127.0.0.1:8080:8080 fluxserve
+```
+
+### Limitations and future work
+
+No GPU backend, no authentication, no gRPC transport, no distributed model placement, no production-grade request cancellation. Model registry versions are explicit names rather than a remote artifact store. The current HTTP service is a dependency-free alternative to gRPC. LRU response caching and external Prometheus/Grafana integration are not implemented.

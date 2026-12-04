@@ -6,10 +6,10 @@
 using namespace fluxserve;
 
 struct Result { double throughput, p50, p95, p99; std::size_t batches; };
-Result run(std::size_t size, bool adaptive, bool neural, bool burst) {
+Result run(std::size_t size, bool adaptive, bool neural, bool burst, bool learned=false) {
     constexpr int n = 1000;
     Mlp model(64,128,16);
-    Batcher scheduler({size, n, std::chrono::microseconds(500), adaptive}, [&](const Batch& batch) {
+    Batcher scheduler({size, n, std::chrono::microseconds(500), adaptive, learned}, [&](const Batch& batch) {
         if (neural) return model(batch);
         std::this_thread::sleep_for(std::chrono::microseconds(100 + 20*batch.size()));
         return batch;
@@ -58,12 +58,13 @@ Result run(std::size_t size, bool adaptive, bool neural, bool burst) {
 int main() {
     std::cout<<"backend,load,policy,max_batch,req_per_second,p50_ms,p95_ms,p99_ms,batches\n";
     for(bool neural:{false,true}) for(bool burst:{true,false})
-        for(auto size:{1u,4u,16u}) for(bool adaptive:{false,true}) {
-            if(size==1 && adaptive) continue;
-            const auto r=run(size,adaptive,neural,burst);
+        for(auto size:{1u,4u,16u}) for(int policy=0;policy<3;++policy) {
+            bool adaptive=policy==1, learned=policy==2;
+            if(size==1 && policy!=0) continue;
+            const auto r=run(size,adaptive,neural,burst,learned);
             std::cout<<std::fixed<<std::setprecision(3)
                 <<(neural?"mlp":"synthetic")<<','<<(burst?"burst":"steady")<<','
-                <<(adaptive?"adaptive":"fixed")<<','<<size<<','<<r.throughput<<','
+                <<(learned?"learned":adaptive?"adaptive":"fixed")<<','<<size<<','<<r.throughput<<','
                 <<r.p50<<','<<r.p95<<','<<r.p99<<','<<r.batches<<'\n';
         }
 }
