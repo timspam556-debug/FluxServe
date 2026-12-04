@@ -24,10 +24,14 @@ jobs:
         with:
           python-version: '3.12'
       - run: |
-          curl -fL --retry 3 https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-linux-x64-1.22.0.tgz -o /tmp/ort.tgz
-          tar xzf /tmp/ort.tgz
-          pip install onnx==1.17.0
-          make onnx-test ORT_ROOT="$PWD/onnxruntime-linux-x64-1.22.0"
+          pip install onnx==1.17.0 onnxruntime==1.22.0
+          git clone --depth 1 --branch v1.22.0 https://github.com/microsoft/onnxruntime.git /tmp/ort-src
+          mkdir -p /tmp/ort-sdk/include /tmp/ort-sdk/lib
+          cp /tmp/ort-src/include/onnxruntime/core/session/*.h /tmp/ort-sdk/include/
+          lib=$(python -c 'import onnxruntime, pathlib; print(next((pathlib.Path(onnxruntime.__file__).parent / "capi").glob("libonnxruntime.so.*")))') 
+          ln -s "$lib" /tmp/ort-sdk/lib/libonnxruntime.so
+          ln -s "$lib" /tmp/ort-sdk/lib/libonnxruntime.so.1
+          make onnx-test ORT_ROOT=/tmp/ort-sdk
   container:
     runs-on: ubuntu-24.04
     steps:
@@ -35,6 +39,6 @@ jobs:
       - run: docker build -t fluxserve .
       - run: |
           docker run -d --name fluxserve -p 127.0.0.1:8080:8080 fluxserve
-          curl --retry 10 --retry-connrefused -fsS http://localhost:8080/health
+          curl --retry 10 --retry-all-errors --retry-delay 1 -fsS http://localhost:8080/health
           curl -fsS http://localhost:8080/metrics
       - run: docker compose config
