@@ -1,6 +1,6 @@
 """Local HTTP inference gateway for the C++ scheduler."""
 import json
-import math
+from service import Service
 import os
 import queue
 import subprocess
@@ -56,6 +56,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/health":
             healthy = self.server.worker.proc.poll() is None
             self.respond(200 if healthy else 503, {"healthy": healthy})
+        elif self.path == "/metrics":
+            body = self.server.service.metrics().encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; version=0.0.4")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         elif self.path == "/models":
             self.respond(200, {"models": ["mlp:v1"]})
         else:
@@ -70,12 +77,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("invalid content length")
             data = json.loads(self.rfile.read(length))
             model, values = data["model"], data["inputs"]
-            if model != "mlp:v1" or not isinstance(values, list) or len(values) != 64:
-                raise ValueError("expected mlp:v1 and 64 inputs")
-            if not all(type(v) in (float, int) and math.isfinite(v) and abs(v) <= 1e6 for v in values):
-                raise ValueError("invalid input")
-            self.respond(200, {"outputs": self.server.worker.infer(model, values)})
-        except (ValueError, KeyError, TypeError) as e:
+            self.respond(200, {"outputs": self.server.service.infer(model, values)})
+        except (ValueError, KeyError, TypeError, UnicodeError) as e:
             self.respond(400, {"error": str(e)})
         except (RuntimeError, OverflowError, TimeoutError, OSError):
             self.respond(503, {"error": "inference unavailable"})
@@ -83,6 +86,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     server = ThreadingHTTPServer((os.getenv("HOST", "127.0.0.1"), int(os.getenv("PORT", "8080"))), Handler)
     server.worker = Worker()
+    server.service = Service(server.worker, int(os.getenv("CACHE_CAPACITY", "128")))
     try:
         server.serve_forever()
     finally:
