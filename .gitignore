@@ -4,3 +4,5 @@ __pycache__/
 .venv/
 onnxruntime-linux-*/
 scripts/fluxserve_pb2*.py
+models/*.weights
+models/*.golden
