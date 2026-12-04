@@ -1,5 +1,7 @@
 #pragma once
 #include <chrono>
+#include <atomic>
+#include <algorithm>
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -18,7 +20,10 @@ struct Config {
     std::size_t max_batch = 8;
     std::size_t capacity = 256;
     std::chrono::microseconds max_wait{1000};
+    bool adaptive = false;
 };
+
+struct Metrics { std::size_t accepted, rejected, completed, failed, batches; };
 
 class Batcher {
     struct Request {
@@ -32,6 +37,7 @@ class Batcher {
     std::condition_variable changed_;
     std::deque<Request> queue_;
     bool closed_ = false;
+    std::atomic<std::size_t> accepted_{}, rejected_{}, completed_{}, failed_{}, batches_{};
     std::jthread worker_;
 
     void run() {
@@ -41,7 +47,10 @@ class Batcher {
                 std::unique_lock lock(mutex_);
                 changed_.wait(lock, [&]{ return closed_ || !queue_.empty(); });
                 if (queue_.empty()) return;
-                auto deadline = queue_.front().arrived + config_.max_wait;
+                // Under light load, avoid waiting the full batching window.
+                auto wait = config_.adaptive && queue_.size() == 1
+                    ? config_.max_wait / 4 : config_.max_wait;
+                auto deadline = queue_.front().arrived + wait;
                 changed_.wait_until(lock, deadline, [&]{
                     return closed_ || queue_.size() >= config_.max_batch;
                 });
@@ -53,12 +62,15 @@ class Batcher {
             try {
                 Batch input;
                 for (auto& r : requests) input.push_back(std::move(r.input));
+                ++batches_;
                 auto output = execute_(input);
                 if (output.size() != requests.size())
                     throw std::runtime_error("backend returned wrong batch size");
+                completed_ += output.size();
                 for (std::size_t i = 0; i < output.size(); ++i)
                     requests[i].result.set_value(std::move(output[i]));
             } catch (...) {
+                failed_ += requests.size();
                 auto error = std::current_exception();
                 for (auto& r : requests) r.result.set_exception(error);
             }
@@ -76,14 +88,16 @@ public:
     ~Batcher() { close(); }
     std::future<Tensor> submit(Tensor input) {
         std::lock_guard lock(mutex_);
-        if (closed_) throw std::runtime_error("scheduler closed");
-        if (queue_.size() >= config_.capacity) throw std::runtime_error("queue full");
+        if (closed_) { ++rejected_; throw std::runtime_error("scheduler closed"); }
+        if (queue_.size() >= config_.capacity) { ++rejected_; throw std::runtime_error("queue full"); }
         Request r{std::move(input), {}, Clock::now()};
         auto future = r.result.get_future();
         queue_.push_back(std::move(r));
+        ++accepted_;
         changed_.notify_one();
         return future;
     }
+    Metrics metrics() const { return {accepted_, rejected_, completed_, failed_, batches_}; }
     void close() {
         {
             std::lock_guard lock(mutex_);

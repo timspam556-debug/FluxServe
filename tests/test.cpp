@@ -1,4 +1,5 @@
 #include "fluxserve/batcher.hpp"
+#include "fluxserve/mlp.hpp"
 #include <cassert>
 #include <atomic>
 using namespace fluxserve;
@@ -22,4 +23,13 @@ int main() {
     try { bad.submit({1}).get(); assert(false); } catch (const std::runtime_error&) {}
     Batcher wrong({1, 2, {}}, [](const Batch&){ return Batch{}; });
     try { wrong.submit({1}).get(); assert(false); } catch (const std::runtime_error&) {}
+    assert(scheduler.metrics().completed == 9);
+    assert(scheduler.metrics().rejected == 1);
+    assert(bad.metrics().failed == 1);
+    Mlp model(3, 8, 2);
+    const Tensor x{1,2,3};
+    auto expected = model({x})[0];
+    Batcher neural({4, 10, std::chrono::microseconds(100), true}, model);
+    assert(neural.submit(x).get() == expected);
+    try { neural.submit({1}).get(); assert(false); } catch (const std::invalid_argument&) {}
 }
