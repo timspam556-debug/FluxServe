@@ -96,7 +96,7 @@ The C++ adapter supports one rank-2 float32 input and output, dynamic batch dime
 make onnx-test ORT_ROOT=/absolute/path/to/sdk
 ```
 
-The integration test creates a dynamic-batch graph and verifies outputs through the scheduler. ONNX is currently a library adapter, not exposed by the default gateway.
+The native integration test creates a dynamic-batch graph and verifies outputs through the scheduler. Native SDK downloads are blocked in the current CI environment; the separate Python ONNX Runtime executor is tested in CI using the official wheel. Neither ONNX adapter is exposed by the default gateway.
 
 ## Scope
 

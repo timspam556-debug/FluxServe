@@ -25,14 +25,9 @@ jobs:
           python-version: '3.12'
       - run: |
           pip install onnx==1.17.0 onnxruntime==1.22.0
-          mkdir -p /tmp/ort-sdk/include /tmp/ort-sdk/lib
-          for header in onnxruntime_c_api.h onnxruntime_cxx_api.h onnxruntime_cxx_inline.h onnxruntime_float16.h; do
-            curl -fL "https://raw.githubusercontent.com/microsoft/onnxruntime/v1.22.0/include/onnxruntime/core/session/$header" -o "/tmp/ort-sdk/include/$header"
-          done
-          lib=$(python -c 'import onnxruntime, pathlib; print(next((pathlib.Path(onnxruntime.__file__).parent / "capi").glob("libonnxruntime.so.*")))') 
-          ln -s "$lib" /tmp/ort-sdk/lib/libonnxruntime.so
-          ln -s "$lib" /tmp/ort-sdk/lib/libonnxruntime.so.1
-          make onnx-test ORT_ROOT=/tmp/ort-sdk
+          mkdir -p build
+          python scripts/export_model.py
+          python tests/onnx_python.py
   container:
     runs-on: ubuntu-24.04
     steps:
