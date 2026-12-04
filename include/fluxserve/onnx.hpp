@@ -1,6 +1,9 @@
 #pragma once
 #include "batcher.hpp"
 #include <onnxruntime_cxx_api.h>
+#include <string>
+#include <memory>
+#include <cstdint>
 namespace fluxserve {
 // One float32 input/output, rank 2, dynamic batch and fixed feature widths.
 class OnnxModel {
