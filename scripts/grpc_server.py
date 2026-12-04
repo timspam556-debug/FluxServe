@@ -33,8 +33,7 @@ def main():
         server.wait_for_termination()
     finally:
         server.stop(1).wait()
-        worker.proc.terminate()
-        worker.proc.wait()
+        worker.close()
 
 if __name__ == "__main__":
     main()

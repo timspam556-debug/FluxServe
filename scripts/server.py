@@ -14,36 +14,97 @@ class Worker:
                                      stdout=subprocess.PIPE, text=True, bufsize=1)
         self.pending = queue.Queue()
         self.lock = threading.Lock()
+        self.write_lock = threading.Lock()
         self.slots = threading.BoundedSemaphore(256)
+        self.failed = False
         threading.Thread(target=self.read, daemon=True).start()
 
-    def read(self):
-        for line in self.proc.stdout:
-            future = self.pending.get()
-            if line.startswith("OK "):
-                future.set_result([float(x) for x in line.split()[1:]])
-            else:
-                future.set_exception(RuntimeError(line.strip()))
+    def fail_locked(self):
+        self.failed = True
+        while not self.pending.empty():
+            self.pending.get_nowait().set_exception(RuntimeError("worker unavailable"))
             self.slots.release()
+
+    def read(self):
+        try:
+            for line in self.proc.stdout:
+                with self.lock:
+                    if self.failed:
+                        return
+                    if self.pending.empty():
+                        self.fail_locked()
+                        return
+                    future = self.pending.get_nowait()
+                    try:
+                        if line.startswith("OK "):
+                            future.set_result([float(x) for x in line.split()[1:]])
+                        else:
+                            future.set_exception(RuntimeError(line.strip()))
+                    except ValueError:
+                        future.set_exception(RuntimeError("invalid worker response"))
+                    finally:
+                        self.slots.release()
+        finally:
+            with self.lock:
+                self.fail_locked()
+
+    def healthy(self):
         with self.lock:
-            while not self.pending.empty():
-                self.pending.get().set_exception(RuntimeError("worker exited"))
-                self.slots.release()
+            return not self.failed and self.proc.poll() is None
 
     def infer(self, model, inputs):
         if not self.slots.acquire(blocking=False):
             raise OverflowError("gateway overloaded")
-        with self.lock:
-            if self.proc.poll() is not None:
-                self.slots.release()
-                raise RuntimeError("worker unavailable")
-            f = Future()
-            self.pending.put(f)
-            self.proc.stdin.write(model + " " + " ".join(map(str, inputs)) + "\n")
-            self.proc.stdin.flush()
+        with self.write_lock:
+            with self.lock:
+                if self.failed or self.proc.poll() is not None:
+                    self.slots.release()
+                    raise RuntimeError("worker unavailable")
+                f = Future()
+                self.pending.put(f)
+            try:
+                self.proc.stdin.write(model + " " + " ".join(map(str, inputs)) + "\n")
+                self.proc.stdin.flush()
+            except (OSError, ValueError):
+                with self.lock:
+                    self.fail_locked()
+                raise RuntimeError("worker pipe failed")
         return f.result(timeout=10)
 
+    def close(self):
+        with self.lock:
+            self.fail_locked()
+            if self.proc.poll() is None:
+                self.proc.terminate()
+        self.proc.wait(timeout=5)
+        self.proc.stdin.close()
+        self.proc.stdout.close()
+
+class BoundedServer(ThreadingHTTPServer):
+    daemon_threads = True
+    def __init__(self, *args):
+        self.slots = threading.BoundedSemaphore(64)
+        super().__init__(*args)
+    def process_request(self, request, address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, address)
+        except Exception:
+            self.slots.release()
+            raise
+    def process_request_thread(self, request, address):
+        try:
+            super().process_request_thread(request, address)
+        finally:
+            self.slots.release()
+
 class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        self.request.settimeout(10)
+        super().setup()
+
     def respond(self, status, data):
         body = json.dumps(data, allow_nan=False).encode()
         self.send_response(status)
@@ -54,7 +115,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            healthy = self.server.worker.proc.poll() is None
+            healthy = self.server.worker.healthy()
             self.respond(200 if healthy else 503, {"healthy": healthy})
         elif self.path == "/metrics":
             body = self.server.service.metrics().encode()
@@ -84,12 +145,11 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(503, {"error": "inference unavailable"})
 
 if __name__ == "__main__":
-    server = ThreadingHTTPServer((os.getenv("HOST", "127.0.0.1"), int(os.getenv("PORT", "8080"))), Handler)
+    server = BoundedServer((os.getenv("HOST", "127.0.0.1"), int(os.getenv("PORT", "8080"))), Handler)
     server.worker = Worker()
     server.service = Service(server.worker, int(os.getenv("CACHE_CAPACITY", "128")))
     try:
         server.serve_forever()
     finally:
-        server.worker.proc.terminate()
-        server.worker.proc.wait()
+        server.worker.close()
         server.server_close()

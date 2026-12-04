@@ -78,9 +78,9 @@ class Batcher {
                 ++batches_;
                 auto started = Clock::now();
                 auto output = execute_(input);
-                predictor_.observe(input.size(), std::chrono::duration<double,std::micro>(Clock::now()-started).count());
                 if (output.size() != requests.size())
                     throw std::runtime_error("backend returned wrong batch size");
+                predictor_.observe(input.size(), std::chrono::duration<double,std::micro>(Clock::now()-started).count());
                 completed_ += output.size();
                 for (std::size_t i = 0; i < output.size(); ++i)
                     requests[i].result.set_value(std::move(output[i]));
