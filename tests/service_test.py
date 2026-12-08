@@ -27,4 +27,20 @@ class Tests(unittest.TestCase):
         for _ in range(2): s.infer("mlp:v1", [0]*64)
         self.assertEqual(w.calls, 2)
 
+    def test_failed_output_not_cached(self):
+        class Broken:
+            def __init__(self): self.calls = 0
+            def infer(self, model, values):
+                self.calls += 1
+                return [float("nan")] if self.calls == 1 else [0.5]
+        worker = Broken()
+        service = Service(worker)
+        with self.assertRaisesRegex(RuntimeError, "invalid worker output"):
+            service.infer("mlp:v1", [0]*64)
+        self.assertIn("fluxserve_cache_entries 0", service.metrics())
+        self.assertEqual(service.infer("mlp:v1", [0]*64), [0.5])
+        self.assertEqual(service.infer("mlp:v1", [0]*64), [0.5])
+        self.assertEqual(worker.calls, 2)
+        self.assertIn("fluxserve_errors_total 1", service.metrics())
+
 if __name__ == "__main__": unittest.main()

@@ -33,6 +33,10 @@ class Service:
                     return list(self.cache[key])
                 self.counts["cache_misses"] += 1
             result = self.worker.infer(model, values)
+            if not isinstance(result, list) or not result or not all(
+                type(v) in (float, int) and math.isfinite(v) for v in result
+            ):
+                raise RuntimeError("invalid worker output")
             with self.lock:
                 if self.capacity:
                     self.cache[key] = tuple(result)
