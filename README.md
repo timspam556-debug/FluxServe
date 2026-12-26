@@ -99,6 +99,10 @@ Five repeated runs compare 1,000 requests in burst and nominal 4,000 req/s stead
 
 Example: on the larger trained MLP under burst load, max batch 16, median P95 was 8.968 ms fixed and 9.409 ms learned. The paired mean delta was -0.56 ms (exploratory 95% bootstrap interval -1.81 to +0.56 ms). **This does not establish superiority.** Five repeats and non-randomized policy order are limited; performance depends on hardware and workload.
 
+## Bounded queue and tail latency
+
+A separate predeclared 10,000-attempt/scenario experiment compared immediate, fixed, adaptive and learned policies at two steady rates and burst load. All 112 scenario rows passed request accounting, with 840,752 completed and 279,248 rejected attempts, zero backend failures. At 8k nominal req/s on the synthetic executor, cap16 fixed/learned policies sustained ~8k successful req/s while immediate sustained ~5k after draining; cap16 policies had lower measured tail in this workload. See the [experiment report, raw CSV and plot](docs/tail-benchmark.md) for all outcomes and limitations. This is not a production benchmark and the 100k/scenario target was not reached.
+
 ## Optional ONNX backend
 
 The C++ adapter supports one rank-2 float32 input and output, dynamic batch dimension and fixed feature widths. Download the ONNX Runtime Linux SDK, install Python `onnx`, and run:

@@ -30,6 +30,10 @@ class PairedSummaryTests(unittest.TestCase):
         opts = dict(model_count=0,seed=42,requests=50,warmup=10,interval_us=250)
         validate_run(rows, **opts)
         self.assertEqual(len(rows),28)
+        extended = [dict(row, capacity='20',budget_us='2000',completed='30',rejected='20',failed='0',budget_violations='10',p999_ms='4',cpu_ms='1',peak_rss_kib='1000') for row in rows]
+        validate_run(extended, **opts, capacity=20, budget_us=2000)
+        with self.assertRaises(ValueError):
+            validate_run([dict(extended[0],rejected='21'),*extended[1:]], **opts, capacity=20, budget_us=2000)
         for corrupted in (rows[:-1], [*rows[:-1],rows[0]], [dict(rows[0],p95_ms='nan'),*rows[1:]], [dict(rows[0],seed='43'),*rows[1:]]):
             with self.assertRaises(ValueError):
                 validate_run(corrupted,**opts)

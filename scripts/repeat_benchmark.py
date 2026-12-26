@@ -36,7 +36,7 @@ def summarize(rows, seed=42):
     return result
 
 
-def validate_run(rows, *, model_count, seed, requests, warmup, interval_us):
+def validate_run(rows, *, model_count, seed, requests, warmup, interval_us, capacity=None, budget_us=None):
     backends = ['synthetic', 'mlp'] + [f'trained_{i}' for i in range(model_count)]
     expected = {(backend, load, policy, cap) for backend in backends
                 for load in ('burst', 'steady')
@@ -60,6 +60,18 @@ def validate_run(rows, *, model_count, seed, requests, warmup, interval_us):
                 raise ValueError(f'invalid {field}')
         if not float(row['p50_ms']) <= float(row['p95_ms']) <= float(row['p99_ms']):
             raise ValueError('invalid percentile order')
+        if capacity is not None:
+            if (int(row['capacity']), int(row['budget_us'])) != (capacity, budget_us):
+                raise ValueError('capacity/budget drift')
+            completed, rejected, failed, violations = (int(row[name]) for name in ('completed','rejected','failed','budget_violations'))
+            if min(completed,rejected,failed,violations)<0 or completed+rejected+failed!=requests or violations>completed:
+                raise ValueError('invalid request accounting')
+            if not math.isfinite(float(row['p999_ms'])) or float(row['p999_ms']) < float(row['p99_ms']):
+                raise ValueError('invalid p99.9')
+            if not math.isfinite(float(row['cpu_ms'])) or float(row['cpu_ms'])<0:
+                raise ValueError('invalid CPU time')
+            if int(row['peak_rss_kib']) < -1:
+                raise ValueError('invalid process peak RSS')
 
 
 def main():
@@ -71,6 +83,8 @@ def main():
     p.add_argument('--interval-us', type=int, default=250)
     p.add_argument('--output-dir', type=Path, default=Path('results/new-benchmark'))
     p.add_argument('--no-trained', action='store_true')
+    p.add_argument('--capacity', type=int, default=0)
+    p.add_argument('--budget-us', type=int, default=2000)
     a = p.parse_args()
     if a.repeats < 2:
         p.error('need at least two runs')
@@ -79,10 +93,11 @@ def main():
     for run in range(a.repeats):
         output = subprocess.check_output(['./build/benchmark', *models, '--seed', str(a.seed+run),
                                           '--requests', str(a.requests), '--warmup', str(a.warmup),
-                                          '--interval-us', str(a.interval_us)], text=True)
+                                          '--interval-us', str(a.interval_us), '--capacity', str(a.capacity),
+                                          '--budget-us', str(a.budget_us)], text=True)
         current = list(csv.DictReader(io.StringIO(output)))
         validate_run(current, model_count=len(models), seed=a.seed+run, requests=a.requests,
-                     warmup=a.warmup, interval_us=a.interval_us)
+                     warmup=a.warmup, interval_us=a.interval_us, capacity=a.capacity or a.requests, budget_us=a.budget_us)
         rows.extend(dict(row, run=run) for row in current)
         print(f'run {run+1}/{a.repeats}', flush=True)
     a.output_dir.mkdir(parents=True, exist_ok=True)

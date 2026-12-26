@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="405" viewBox="0 0 850 405">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<g font-family="sans-serif" fill="#10243d">
+<text x="20" y="27" font-size="18" font-weight="bold">Synthetic steady workload: median p99</text>
+<text x="20" y="48" font-size="12">Log length = log10(1 + p99 ms); values at right in ms. Two runs per group.</text>
+<text x="20" y="90" font-size="12">4000 req/s · cap 1 · immediate</text>
+<rect x="285" y="75" width="262.9" height="20" fill="#3783b8"/>
+<text x="552.9" y="90" font-size="12">39.202</text>
+<text x="20" y="130" font-size="12">4000 req/s · cap 16 · adaptive</text>
+<rect x="285" y="115" width="65.0" height="20" fill="#3783b8"/>
+<text x="355.0" y="130" font-size="12">1.492</text>
+<text x="20" y="170" font-size="12">4000 req/s · cap 16 · fixed</text>
+<rect x="285" y="155" width="56.6" height="20" fill="#3783b8"/>
+<text x="346.6" y="170" font-size="12">1.214</text>
+<text x="20" y="210" font-size="12">4000 req/s · cap 16 · learned</text>
+<rect x="285" y="195" width="67.5" height="20" fill="#3783b8"/>
+<text x="357.5" y="210" font-size="12">1.581</text>
+<text x="20" y="250" font-size="12">8000 req/s · cap 1 · immediate</text>
+<rect x="285" y="235" width="470.0" height="20" fill="#3783b8"/>
+<text x="760.0" y="250" font-size="12">737.802</text>
+<text x="20" y="290" font-size="12">8000 req/s · cap 16 · adaptive</text>
+<rect x="285" y="275" width="78.0" height="20" fill="#3783b8"/>
+<text x="368.0" y="290" font-size="12">1.991</text>
+<text x="20" y="330" font-size="12">8000 req/s · cap 16 · fixed</text>
+<rect x="285" y="315" width="63.5" height="20" fill="#3783b8"/>
+<text x="353.5" y="330" font-size="12">1.442</text>
+<text x="20" y="370" font-size="12">8000 req/s · cap 16 · learned</text>
+<rect x="285" y="355" width="51.2" height="20" fill="#3783b8"/>
+<text x="341.2" y="370" font-size="12">1.054</text>
+</g></svg>
