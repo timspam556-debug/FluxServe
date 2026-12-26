@@ -70,7 +70,7 @@ The scheduler fits batch execution time with exponentially weighted least square
 pip install numpy==2.3.5 scikit-learn==1.8.0
 OPENBLAS_NUM_THREADS=1 python scripts/train.py
 make trained-test build/benchmark
-python scripts/repeat_benchmark.py 5
+python scripts/repeat_benchmark.py 5 --output-dir results/new-benchmark
 ```
 
 Two classifiers trained on sklearn Digits with a stratified 75/25 split (1,347 train, 450 held out). Exported weights are generated locally, and C++ logits are checked against Python for 16 held-out samples per model.
@@ -79,6 +79,17 @@ Two classifiers trained on sklearn Digits with a stratified 75/25 split (1,347 t
 |---|---:|
 | 32 | 89.56% |
 | 256 | 95.78% |
+
+The files linked below are historical observations from the original fixed-order runner. The revised runner preserves them by default and writes a new output directory. It records scenario order, seed, planned and observed arrival rate, warmup count and measured requests; every policy receives the same nominal trace for a workload. Actual send times can differ due to OS scheduling. Warmup submits one request at a time; the learned predictor initially observes batch size 1, so this does not establish a steady-state predictor. Policy names distinguish immediate (batch size 1), fixed, adaptive and learned. P95 uses nearest-rank percentiles. Positive paired mean delta means the policy was slower than fixed at the same cap; the median of each policy's P95 and the mean of paired differences need not have the same ordering.
+
+A short CPU pilot without trained weights:
+
+```sh
+make build/benchmark
+python scripts/repeat_benchmark.py 2 --no-trained --requests 50 --warmup 10 --output-dir results/pilot-new
+```
+
+The bootstrap interval describes variation across repeated runs of this same host/workload. A short pilot is not evidence about rare tails or production performance.
 
 Five repeated runs compare 1,000 requests in burst and nominal 4,000 req/s steady workloads, on a synthetic executor, randomly initialized MLP and both trained classifiers. The two trained executors use constant feature inputs for timing; classification accuracy is evaluated separately.
 
@@ -101,3 +112,5 @@ The native integration test creates a dynamic-batch graph and verifies outputs t
 ## Scope
 
 Research prototype, not production-ready infrastructure. CPU only; no authentication, distributed model placement, arbitrary-rank ONNX tensors, or per-request cancellation. Cache keys include model version; only deterministic models should be cached. The HTTP gateway is a lightweight demo transport.
+
+The short design pilot was executed on CPU (AMD EPYC shared virtual host, g++ C++20 `-O2`), with seeds 42/43, 50 measured requests and 10 sequential warmup requests per scenario. All 56 expected observations passed the complete-grid check. See [pilot raw rows](results/pilot-new/repeated.csv) and [paired summary](results/pilot-new/summary.csv); these are only a pipeline smoke check, not performance conclusions.
