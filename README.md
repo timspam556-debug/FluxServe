@@ -113,6 +113,8 @@ make onnx-test ORT_ROOT=/absolute/path/to/sdk
 
 The native integration test creates a dynamic-batch graph and verifies outputs through the scheduler. Native SDK downloads are blocked in the current CI environment; the separate Python ONNX Runtime executor is tested in CI using the official wheel. Neither ONNX adapter is exposed by the default gateway.
 
+A separate actual-input test trained a tiny MLP on scikit-learn digits and compared 16 held-out inputs against direct ONNX Runtime. Both Python and native C++ adapter single/grouped comparisons passed, with measured maximum absolute logit difference 0.0 on this host. See [real-input parity, commands and scope](docs/onnx-digits.md). No training data or model weights are committed.
+
 ## Scope
 
 Research prototype, not production-ready infrastructure. CPU only; no authentication, distributed model placement, arbitrary-rank ONNX tensors, or per-request cancellation. Cache keys include model version; only deterministic models should be cached. The HTTP gateway is a lightweight demo transport.

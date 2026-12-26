@@ -31,3 +31,13 @@ build/trained-test: tests/trained.cpp $(wildcard include/fluxserve/*.hpp)
 trained-test: build/trained-test
 	./build/trained-test models/digits-32.weights models/digits-32.golden
 	./build/trained-test models/digits-256.weights models/digits-256.golden
+
+# Optional real-input parity, kept separate from lightweight CI smoke checks.
+PYTHON ?= python
+.PHONY: onnx-digits
+onnx-digits: build/onnx-digits-test
+	$(PYTHON) tests/onnx_digits.py
+	./build/onnx-digits-test build/onnx-digits/digits32.onnx build/onnx-digits/golden.txt
+build/onnx-digits-test: tests/onnx_digits.cpp $(wildcard include/fluxserve/*.hpp)
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) -Iinclude -I$(ORT_ROOT)/include $< -L$(ORT_ROOT)/lib -Wl,-rpath,$(ORT_ROOT)/lib -lonnxruntime -o $@

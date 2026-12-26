@@ -1,0 +1,10 @@
+{
+  "onnxruntime_sdk": "1.22.0-linux-x64",
+  "samples": 16,
+  "single_max_abs": 0,
+  "grouped_max_abs": 0,
+  "atol": 1e-5,
+  "rtol": 1e-5,
+  "golden_source": "direct CPU ONNX Runtime 1.22.0 on held-out sklearn digits",
+  "result": "pass"
+}
