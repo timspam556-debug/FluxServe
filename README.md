@@ -6,6 +6,12 @@ FluxServe is an experimental ML systems project in C++20 and Python. It compares
 
 [![Release checks](https://github.com/timspam556-debug/FluxServe/actions/workflows/ci.yml/badge.svg)](https://github.com/timspam556-debug/FluxServe/actions/workflows/ci.yml)
 
+## Engineering highlights
+
+- **Learn execution cost online.** Instead of a fixed batching window alone, [the latency predictor](include/fluxserve/predictor.hpp) estimates batch execution time using exponentially weighted least squares and [the C++ scheduler](include/fluxserve/batcher.hpp) chooses the largest available batch predicted to fit the oldest request's remaining budget. This is a lightweight mean-time estimate, not a hard deadline; the unit tests cover both the feasible choice and the already-late case.
+- **Preserve throughput under overload.** A bounded FIFO rejects excess work. When even a singleton is predicted to be late, the scheduler drains the largest available batch up to its configured cap rather than falling back to individual execution. In the [synthetic 8,000 req/s experiment](docs/tail-benchmark.md), cap-16 batching achieved about 7,997 successful req/s versus 5,013 for immediate execution; the learned policy was not consistently better than fixed batching across loads. Across the complete experiment, 1,120,000 attempts yielded 840,752 completions, 279,248 rejections and zero backend failures. These are shared-host scheduler measurements, not a production SLA.
+- **Verify real-model interoperability.** The [ONNX adapter](include/fluxserve/onnx.hpp) validates a narrow dynamic-batch float32 contract and executes the batch in one Runtime call. On 16 held-out digits from a trained MLP, Python and C++ adapters matched direct ONNX Runtime logits exactly in single and grouped modes ([parity report](docs/onnx-digits.md)). This is direct backend evidence, not an accuracy or gateway benchmark; the default HTTP/gRPC gateway does not expose ONNX.
+
 ## Architecture
 
 ```mermaid
