@@ -9,6 +9,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: make test worker
+      - run: python -m unittest discover -s tests -p test_repeat_benchmark.py
       - run: python tests/service_test.py && python tests/worker_test.py && python tests/http_smoke.py
       - run: make benchmark
       - run: pip install -r requirements-grpc.txt
