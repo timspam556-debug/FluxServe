@@ -55,7 +55,7 @@ gets a separate output list. A failed call wakes all waiters and leaves the key
 available for retry. This is local to one service process.
 
 In [five cold-burst runs](docs/cache-burst.md), 100 bursts of 16 identical
-requests each took 100 worker calls, down from a median of 1,583. With 16
+requests each took 100 worker calls, down from a median of 1,590. With 16
 distinct inputs per burst both versions made 1,600 calls.
 
 ### gRPC

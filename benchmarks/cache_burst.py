@@ -5,6 +5,7 @@ import csv
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 
 sys.path.insert(0, str(Path("scripts").resolve()))
@@ -33,14 +34,24 @@ def run(worker, width, distinct, bursts):
         start.wait()
         return service.infer("mlp:v1", [key] * 64)
 
-    with ThreadPoolExecutor(max_workers=width) as pool:
+    # Keep sequential reference traffic out of the counters, scheduler and LRU
+    # under test. Both processes run the same deterministic, zero-bias MLP.
+    with closing(Worker()) as reference, ThreadPoolExecutor(max_workers=width) as pool:
+        zero = reference.infer("mlp:v1", [0] * 64)
+        unit = reference.infer("mlp:v1", [1] * 64)
+        if zero != [0.0] * 16 or len(unit) != 16 or unit == zero:
+            raise RuntimeError("degenerate reference for mlp:v1")
         for i in range(bursts):
             # Fresh keys for every burst. Slow arrivals can still see a warm hit.
             keys = [1 + i * width + j % distinct for j in range(width)]
+            expected = {
+                key: reference.infer("mlp:v1", [key] * 64)
+                for key in dict.fromkeys(keys)
+            }
             outputs = list(pool.map(request, keys))
-            if any(len(y) != 16 or y != outputs[j % distinct]
-                   for j, y in enumerate(outputs)):
-                raise RuntimeError("inconsistent results within burst")
+            for key, output in zip(keys, outputs, strict=True):
+                if len(output) != 16 or output != expected[key]:
+                    raise RuntimeError(f"reference mismatch in burst {i} for key {key}")
     hits = service.counts["cache_hits"]
     joined = service.counts["coalesced"]
     if counted.calls + hits + joined != bursts * width:
