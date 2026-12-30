@@ -5,6 +5,9 @@ import math
 import threading
 import time
 
+MLP_OUTPUTS = 16
+
+
 class Service:
     def __init__(self, worker, capacity=128):
         if capacity < 0:
@@ -63,7 +66,9 @@ class Service:
         model, inputs = key
         try:
             result = self.worker.infer(model, list(inputs))
-            if not isinstance(result, list) or not result or not all(
+            # mlp:v1 returns exactly 16 logits. Validate before publishing to
+            # either the waiters or the cache, including in pass-through mode.
+            if not isinstance(result, list) or len(result) != MLP_OUTPUTS or not all(
                 type(v) in (float, int) and math.isfinite(v) for v in result
             ):
                 raise RuntimeError("invalid worker output")
