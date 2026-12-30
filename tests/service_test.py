@@ -1,6 +1,7 @@
 import sys
 import threading
 import time
+import traceback
 import unittest
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -134,6 +135,22 @@ class ConcurrentTests(unittest.TestCase):
 
     def test_backend_error_allows_retry(self):
         self.check_failed_burst(OverflowError("overloaded"), OverflowError, "overloaded")
+
+    def test_waiters_have_independent_exceptions_and_tracebacks(self):
+        self.worker.failure = TimeoutError("deadline")
+        calls = self.joined_requests(8)
+        self.worker.release.set()
+        # Inspect without re-raising in the test thread.
+        errors = [call.exception(timeout=2) for call in calls]
+        self.assertEqual(len({id(exc) for exc in errors}), len(calls))
+        for exc in errors:
+            self.assertIsInstance(exc, TimeoutError)
+            self.assertEqual(exc.args, ("deadline",))
+            stack = traceback.extract_tb(exc.__traceback__)
+            frames = [f for f in stack if f.filename.endswith("service.py") and f.name == "infer"]
+            self.assertEqual(len(frames), 1)
+        self.assertEqual(self.worker.calls[1], 1)
+        self.assertFalse(self.service.pending)
 
     def test_invalid_result_allows_retry(self):
         self.check_failed_burst([float("nan")] * 16, RuntimeError, "invalid worker output")

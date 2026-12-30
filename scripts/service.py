@@ -1,6 +1,7 @@
 """Transport-independent inference with a bounded LRU and per-key single-flight."""
 from collections import OrderedDict, Counter
 from concurrent.futures import Future
+from copy import copy
 import math
 import threading
 import time
@@ -48,6 +49,11 @@ class Service:
                     self.counts["coalesced"] += 1
             # Never wait or run inference while holding the cache lock.
             if not leader:
+                # Future.result() would re-raise the same instance for every
+                # waiter and append unrelated callers to its traceback.
+                failure = flight.exception()
+                if failure is not None:
+                    raise copy(failure).with_traceback(None) from None
                 return list(flight.result())
             return self._compute(key, flight)
         except Exception:
