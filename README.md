@@ -45,7 +45,18 @@ Send a request:
 python -c 'import json; print(json.dumps({"model":"mlp:v1","inputs":[1]*64}))' | curl -s -H 'Content-Type: application/json' -d @- http://localhost:8080/infer
 ```
 
-HTTP: `GET /health`, `GET /models`, `POST /infer`, `GET /metrics`. The default model is a deterministic randomly initialized MLP, not a trained classifier. Set `CACHE_CAPACITY=0` to disable caching.
+HTTP: `GET /health`, `GET /models`, `POST /infer`, `GET /metrics`. The default model is a deterministic randomly initialized MLP, not a trained classifier. Set `CACHE_CAPACITY=0` on the HTTP gateway to disable both caching and in-flight sharing.
+
+### Concurrent cache misses
+
+When several callers ask for the same uncached model version and input, one
+caller submits work. The others wait for its result outside the LRU lock. Each
+gets a separate output list. A failed call wakes all waiters and leaves the key
+available for retry. This is local to one service process.
+
+In [five cold-burst runs](docs/cache-burst.md), 100 bursts of 16 identical
+requests each took 100 worker calls, down from a median of 1,583. With 16
+distinct inputs per burst both versions made 1,600 calls.
 
 ### gRPC
 
