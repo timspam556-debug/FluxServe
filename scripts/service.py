@@ -1,5 +1,6 @@
-"""Transport-independent inference service with bounded LRU and metrics."""
+"""Transport-independent inference with a bounded LRU and per-key single-flight."""
 from collections import OrderedDict, Counter
+from concurrent.futures import Future
 import math
 import threading
 import time
@@ -11,6 +12,7 @@ class Service:
         self.worker = worker
         self.capacity = capacity
         self.cache = OrderedDict()
+        self.pending = {}
         self.lock = threading.Lock()
         self.counts = Counter()
         self.buckets = (0.001, 0.005, 0.01, 0.05, 0.1, 1, 10)
@@ -20,9 +22,10 @@ class Service:
     def infer(self, model, values):
         if model != "mlp:v1" or not isinstance(values, list) or len(values) != 64:
             raise ValueError("expected mlp:v1 and 64 inputs")
-        if not all(type(v) in (float, int) and abs(v) <= 1e6 and math.isfinite(v) for v in values):
+        inputs = tuple(values)
+        if not all(type(v) in (float, int) and abs(v) <= 1e6 and math.isfinite(v) for v in inputs):
             raise ValueError("invalid input")
-        key = (model, tuple(values))
+        key = (model, inputs)
         start = time.monotonic()
         try:
             with self.lock:
@@ -32,18 +35,18 @@ class Service:
                     self.cache.move_to_end(key)
                     return list(self.cache[key])
                 self.counts["cache_misses"] += 1
-            result = self.worker.infer(model, values)
-            if not isinstance(result, list) or not result or not all(
-                type(v) in (float, int) and math.isfinite(v) for v in result
-            ):
-                raise RuntimeError("invalid worker output")
-            with self.lock:
-                if self.capacity:
-                    self.cache[key] = tuple(result)
-                    self.cache.move_to_end(key)
-                    while len(self.cache) > self.capacity:
-                        self.cache.popitem(last=False)
-            return result
+                flight = self.pending.get(key)
+                leader = flight is None
+                if leader:
+                    self.counts["worker_calls"] += 1
+                    if self.capacity:
+                        flight = self.pending[key] = Future()
+                else:
+                    self.counts["coalesced"] += 1
+            # Never wait or run inference while holding the cache lock.
+            if not leader:
+                return list(flight.result())
+            return self._compute(key, flight)
         except Exception:
             with self.lock:
                 self.counts["errors"] += 1
@@ -56,12 +59,39 @@ class Service:
                 for i, limit in enumerate(self.buckets):
                     self.hist[i] += elapsed <= limit
 
+    def _compute(self, key, flight):
+        model, inputs = key
+        try:
+            result = self.worker.infer(model, list(inputs))
+            if not isinstance(result, list) or not result or not all(
+                type(v) in (float, int) and math.isfinite(v) for v in result
+            ):
+                raise RuntimeError("invalid worker output")
+            if flight is None:  # Capacity zero bypasses both sharing and storage.
+                return result
+            output = tuple(result)
+            with self.lock:
+                self.cache[key] = output
+                if len(self.cache) > self.capacity:
+                    self.cache.popitem(last=False)
+                del self.pending[key]
+        except BaseException as exc:
+            if flight is not None:
+                with self.lock:
+                    del self.pending[key]
+                flight.set_exception(exc)
+            raise
+        flight.set_result(output)
+        return list(output)
+
     def metrics(self):
         with self.lock:
             lines = []
-            for name in ("requests", "cache_hits", "cache_misses", "errors"):
+            for name in ("requests", "cache_hits", "cache_misses", "coalesced",
+                         "worker_calls", "errors"):
                 lines += [f"# TYPE fluxserve_{name}_total counter", f"fluxserve_{name}_total {self.counts[name]}"]
             lines += ["# TYPE fluxserve_cache_entries gauge", f"fluxserve_cache_entries {len(self.cache)}",
+                      "# TYPE fluxserve_inflight_keys gauge", f"fluxserve_inflight_keys {len(self.pending)}",
                       "# TYPE fluxserve_inference_seconds histogram"]
             for b, n in zip(self.buckets, self.hist):
                 lines.append(f'fluxserve_inference_seconds_bucket{{le="{b}"}} {n}')
