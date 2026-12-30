@@ -82,8 +82,12 @@ class Worker:
 
 class BoundedServer(ThreadingHTTPServer):
     daemon_threads = True
+    max_handlers = 64
+    # Allow a burst to wait for accept() before the handler limit is applied.
+    request_queue_size = max_handlers
+
     def __init__(self, *args):
-        self.slots = threading.BoundedSemaphore(64)
+        self.slots = threading.BoundedSemaphore(self.max_handlers)
         super().__init__(*args)
     def process_request(self, request, address):
         if not self.slots.acquire(blocking=False):
