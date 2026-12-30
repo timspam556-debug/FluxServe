@@ -1,5 +1,44 @@
 import unittest
+from unittest.mock import patch
+
+from benchmarks import cache_burst
 from scripts.repeat_benchmark import summarize, validate_run
+
+
+class CacheBurstTests(unittest.TestCase):
+    class Reference:
+        def infer(self, model, values):
+            return [float(values[0])] * 16
+
+        def close(self):
+            pass
+
+    def test_compares_each_key_including_singletons(self):
+        class Swapped:
+            def infer(self, model, values):
+                return [float(values[0] + 1)] * 16
+
+        with patch.object(cache_burst, "Worker", self.Reference):
+            for distinct in (1, 2, 4):
+                with self.subTest(distinct=distinct), self.assertRaisesRegex(
+                    RuntimeError, "reference mismatch"
+                ):
+                    cache_burst.run(Swapped(), 4, distinct, 1)
+
+    def test_rejects_all_zero_worker_even_if_reference_is_broken(self):
+        class Zeros(self.Reference):
+            def infer(self, model, values):
+                return [0.0] * 16
+
+        with patch.object(cache_burst, "Worker", Zeros):
+            with self.assertRaisesRegex(RuntimeError, "degenerate reference"):
+                cache_burst.run(Zeros(), 4, 4, 1)
+
+    def test_reference_calls_are_not_counted(self):
+        with patch.object(cache_burst, "Worker", self.Reference):
+            rows = cache_burst.run(self.Reference(), 4, 2, 3)
+        self.assertEqual(rows[:4], [4, 2, 3, 6])
+        self.assertEqual(sum(rows[3:]), 12)
 
 
 class PairedSummaryTests(unittest.TestCase):
